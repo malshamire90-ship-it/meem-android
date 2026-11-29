@@ -26,28 +26,34 @@ jobs:
           print("PROJECT_DIR:", proj_dir)
 
           toml_path = os.path.join(proj_dir, "gradle", "libs.versions.toml")
+          kver = "2.4.21"
           if os.path.exists(toml_path):
               with open(toml_path, "r", encoding="utf-8") as f:
                   txt = f.read()
               m = re.search(r'(?m)^kotlin\s*=\s*"([^"]+)"', txt)
               if m:
                   kver = m.group(1)
-                  txt = re.sub(r'(?m)^googleDevtoolsKsp\s*=\s*"[^"]+"', f'googleDevtoolsKsp = "{kver}-1.0.29"', txt)
-              if "kotlin-android" not in txt:
-                  txt = txt.replace("[plugins]", 'kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }\n[plugins]', 1)
+              txt = re.sub(r'(?m)^googleDevtoolsKsp\s*=\s*"[^"]+"', f'googleDevtoolsKsp = "{kver}-1.0.29"', txt)
               with open(toml_path, "w", encoding="utf-8") as f:
                   f.write(txt)
 
-          for rel in ["build.gradle.kts", "app/build.gradle.kts"]:
-              p = os.path.join(proj_dir, rel)
-              if os.path.exists(p):
-                  with open(p, "r", encoding="utf-8") as f:
-                      btxt = f.read()
-                  if "libs.plugins.kotlin.android" not in btxt and "plugins {" in btxt:
-                      suffix = " apply false" if rel == "build.gradle.kts" else ""
-                      btxt = btxt.replace("plugins {", f"plugins {{\n  alias(libs.plugins.kotlin.android){suffix}", 1)
-                  with open(p, "w", encoding="utf-8") as f:
-                      f.write(btxt)
+          root_gradle = os.path.join(proj_dir, "build.gradle.kts")
+          if os.path.exists(root_gradle):
+              with open(root_gradle, "r", encoding="utf-8") as f:
+                  rtxt = f.read()
+              if 'org.jetbrains.kotlin.android' not in rtxt and 'plugins {' in rtxt:
+                  rtxt = rtxt.replace('plugins {', f'plugins {{\n  id("org.jetbrains.kotlin.android") version "{kver}" apply false', 1)
+              with open(root_gradle, "w", encoding="utf-8") as f:
+                  f.write(rtxt)
+
+          app_gradle = os.path.join(proj_dir, "app", "build.gradle.kts")
+          if os.path.exists(app_gradle):
+              with open(app_gradle, "r", encoding="utf-8") as f:
+                  atxt = f.read()
+              if 'org.jetbrains.kotlin.android' not in atxt and 'plugins {' in atxt:
+                  atxt = atxt.replace('plugins {', 'plugins {\n  id("org.jetbrains.kotlin.android")', 1)
+              with open(app_gradle, "w", encoding="utf-8") as f:
+                  f.write(atxt)
           EOF
       - run: |
           GRADLEW_PATH=$(find meem_src -name "gradlew" | head -n 1)
