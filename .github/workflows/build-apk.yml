@@ -16,34 +16,46 @@ jobs:
           java-version: '21'
       - run: unzip -o "منصة-ميم---meem.zip" -d meem_src
       - run: |
+          python3 - <<'EOF'
+          import os, re, glob
+
+          candidates = glob.glob("meem_src/**/build.gradle.kts", recursive=True) + glob.glob("meem_src/**/build.gradle", recursive=True)
+          if not candidates:
+              raise SystemExit("No build.gradle found")
+          proj_dir = os.path.dirname(candidates[0])
+          print("PROJECT_DIR:", proj_dir)
+
+          toml_path = os.path.join(proj_dir, "gradle", "libs.versions.toml")
+          if os.path.exists(toml_path):
+              with open(toml_path, "r", encoding="utf-8") as f:
+                  txt = f.read()
+              m = re.search(r'(?m)^kotlin\s*=\s*"([^"]+)"', txt)
+              if m:
+                  kver = m.group(1)
+                  txt = re.sub(r'(?m)^googleDevtoolsKsp\s*=\s*"[^"]+"', f'googleDevtoolsKsp = "{kver}-1.0.29"', txt)
+              if "kotlin-android" not in txt:
+                  txt = txt.replace("[plugins]", 'kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }\n[plugins]', 1)
+              with open(toml_path, "w", encoding="utf-8") as f:
+                  f.write(txt)
+
+          for rel in ["build.gradle.kts", "app/build.gradle.kts"]:
+              p = os.path.join(proj_dir, rel)
+              if os.path.exists(p):
+                  with open(p, "r", encoding="utf-8") as f:
+                      btxt = f.read()
+                  if "libs.plugins.kotlin.android" not in btxt and "plugins {" in btxt:
+                      suffix = " apply false" if rel == "build.gradle.kts" else ""
+                      btxt = btxt.replace("plugins {", f"plugins {{\n  alias(libs.plugins.kotlin.android){suffix}", 1)
+                  with open(p, "w", encoding="utf-8") as f:
+                      f.write(btxt)
+          EOF
+      - run: |
           DIR=$(find meem_src -name "build.gradle.kts" -o -name "build.gradle" | head -n 1 | xargs dirname)
           cd "$DIR"
-
-          if [ -f "gradle/libs.versions.toml" ]; then
-            KOTLIN_VER=$(grep -E '^kotlin\s*=' gradle/libs.versions.toml | head -n 1 | sed -E 's/.*=\s*"([^"]+)".*/\1/')
-            if [ -n "$KOTLIN_VER" ]; then
-              sed -i -E "s/googleDevtoolsKsp\s*=\s*\"[^\"]+\"/googleDevtoolsKsp = \"${KOTLIN_VER}-1.0.29\"/" gradle/libs.versions.toml || true
-              if ! grep -q 'kotlin-android' gradle/libs.versions.toml; then
-                sed -i -E "s/(\[plugins\])/kotlin-android = { id = \"org.jetbrains.kotlin.android\", version.ref = \"kotlin\" }\n\1/" gradle/libs.versions.toml || true
-              fi
-            fi
-          fi
-
-          if [ -f "build.gradle.kts" ] && ! grep -q 'libs.plugins.kotlin.android' build.gradle.kts; then
-            sed -i -E 's/(plugins\s*\{)/\1\n  alias(libs.plugins.kotlin.android) apply false/' build.gradle.kts || true
-          fi
-
-          if [ -f "app/build.gradle.kts" ] && ! grep -q 'libs.plugins.kotlin.android' app/build.gradle.kts; then
-            sed -i -E 's/(plugins\s*\{)/\1\n  alias(libs.plugins.kotlin.android)/' app/build.gradle.kts || true
-          fi
-
           chmod +x gradlew || true
           ./gradlew assembleDebug --no-daemon --stacktrace
-
           APK_FILE=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
-          echo "FOUND_APK=$DIR/$APK_FILE"
           echo "APK_PATH=$DIR/$APK_FILE" >> $GITHUB_ENV
-
       - uses: actions/upload-artifact@v4
         with:
           name: meem-apk
