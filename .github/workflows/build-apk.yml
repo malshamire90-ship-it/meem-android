@@ -70,17 +70,27 @@ jobs:
 
           TOML="gradle/libs.versions.toml"
           KVER=$(grep -E '^kotlin\s*=' "$TOML" | head -n 1 | sed -E 's/.*=\s*"([^"]+)".*/\1/')
+          BUILT_OK=0
           for SUF in "2.0.21" "2.0.20" "2.0.10" "2.0.0" "1.0.29" "1.0.28" "1.0.27" "1.0.26" "1.0.25"; do
             sed -i -E "s/googleDevtoolsKsp\s*=\s*\"[^\"]+\"/googleDevtoolsKsp = \"${KVER}-${SUF}\"/" "$TOML"
             echo "Trying KSP version: ${KVER}-${SUF}"
             if $GRADLE_CMD assembleDebug --no-daemon; then
+              BUILT_OK=1
               break
             fi
           done
 
-          APK_FILE=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
-          echo "APK_PATH=$WORK_DIR/$APK_FILE" >> $GITHUB_ENV
+          if [ "$BUILT_OK" -ne 1 ]; then
+            exit 1
+          fi
+
+          APK_FILE=$(find "$WORK_DIR" -name "*.apk" | head -n 1)
+          if [ -z "$APK_FILE" ]; then
+            echo "No .apk file generated"
+            exit 1
+          fi
+          echo "APK_PATH=$APK_FILE" >> $GITHUB_ENV
       - uses: actions/upload-artifact@v4
         with:
-          name: meem-apk
+          name: meem-debug-apk
           path: ${{ env.APK_PATH }}
