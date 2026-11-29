@@ -17,11 +17,34 @@ jobs:
       - run: unzip -o "منصة-ميم---meem.zip" -d meem_src
       - run: |
           DIR=$(find meem_src -name "build.gradle.kts" -o -name "build.gradle" | head -n 1 | xargs dirname)
-          echo "=== PROJECT DIR: $DIR ==="
-          ls -la "$DIR"
-          echo "=== libs.versions.toml ==="
-          cat "$DIR/gradle/libs.versions.toml" 2>/dev/null || true
-          echo "=== root build.gradle ==="
-          cat "$DIR/build.gradle.kts" 2>/dev/null || cat "$DIR/build.gradle" 2>/dev/null || true
-          echo "=== app build.gradle ==="
-          cat "$DIR/app/build.gradle.kts" 2>/dev/null || cat "$DIR/app/build.gradle" 2>/dev/null || true
+          cd "$DIR"
+
+          if [ -f "gradle/libs.versions.toml" ]; then
+            KOTLIN_VER=$(grep -E '^kotlin\s*=' gradle/libs.versions.toml | head -n 1 | sed -E 's/.*=\s*"([^"]+)".*/\1/')
+            if [ -n "$KOTLIN_VER" ]; then
+              sed -i -E "s/googleDevtoolsKsp\s*=\s*\"[^\"]+\"/googleDevtoolsKsp = \"${KOTLIN_VER}-1.0.29\"/" gradle/libs.versions.toml || true
+              if ! grep -q 'kotlin-android' gradle/libs.versions.toml; then
+                sed -i -E "s/(\[plugins\])/kotlin-android = { id = \"org.jetbrains.kotlin.android\", version.ref = \"kotlin\" }\n\1/" gradle/libs.versions.toml || true
+              fi
+            fi
+          fi
+
+          if [ -f "build.gradle.kts" ] && ! grep -q 'libs.plugins.kotlin.android' build.gradle.kts; then
+            sed -i -E 's/(plugins\s*\{)/\1\n  alias(libs.plugins.kotlin.android) apply false/' build.gradle.kts || true
+          fi
+
+          if [ -f "app/build.gradle.kts" ] && ! grep -q 'libs.plugins.kotlin.android' app/build.gradle.kts; then
+            sed -i -E 's/(plugins\s*\{)/\1\n  alias(libs.plugins.kotlin.android)/' app/build.gradle.kts || true
+          fi
+
+          chmod +x gradlew || true
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+          APK_FILE=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          echo "FOUND_APK=$DIR/$APK_FILE"
+          echo "APK_PATH=$DIR/$APK_FILE" >> $GITHUB_ENV
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meem-apk
+          path: ${{ env.APK_PATH }}
