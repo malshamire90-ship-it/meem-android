@@ -33,7 +33,7 @@ jobs:
               m = re.search(r'(?m)^kotlin\s*=\s*"([^"]+)"', txt)
               if m:
                   kver = m.group(1)
-              txt = re.sub(r'(?m)^googleDevtoolsKsp\s*=\s*"[^"]+"', f'googleDevtoolsKsp = "{kver}-1.0.29"', txt)
+              txt = re.sub(r'(?m)^googleDevtoolsKsp\s*=\s*"[^"]+"', f'googleDevtoolsKsp = "{kver}-2.0.21"', txt)
               with open(toml_path, "w", encoding="utf-8") as f:
                   f.write(txt)
 
@@ -57,18 +57,23 @@ jobs:
           EOF
       - run: |
           GRADLEW_PATH=$(find meem_src -name "gradlew" | head -n 1)
-          if [ -n "$GRADLEW_PATH" ]; then
-            WORK_DIR=$(dirname "$GRADLEW_PATH")
-            cd "$WORK_DIR"
-            chmod +x gradlew
-            ./gradlew assembleDebug --no-daemon --stacktrace
-          else
-            WORK_DIR=$(dirname "$(find meem_src -name "build.gradle.kts" -o -name "build.gradle" | head -n 1)")
-            cd "$WORK_DIR"
-            gradle assembleDebug --no-daemon --stacktrace
-          fi
-          APK_FILE=$(find "$WORK_DIR" -path "*/build/outputs/apk/debug/*.apk" | head -n 1)
-          echo "APK_PATH=$APK_FILE" >> $GITHUB_ENV
+          WORK_DIR=$(dirname "$GRADLEW_PATH")
+          cd "$WORK_DIR"
+          chmod +x gradlew
+
+          TOML="gradle/libs.versions.toml"
+          KVER=$(grep -E '^kotlin\s*=' "$TOML" | head -n 1 | sed -E 's/.*=\s*"([^"]+)".*/\1/')
+          for SUF in "2.0.21" "2.0.20" "2.0.10" "2.0.0" "1.0.29" "1.0.28" "1.0.27" "1.0.26" "1.0.25"; do
+            sed -i -E "s/googleDevtoolsKsp\s*=\s*\"[^\"]+\"/googleDevtoolsKsp = \"${KVER}-${SUF}\"/" "$TOML"
+            echo "Trying KSP version: ${KVER}-${SUF}"
+            if ./gradlew assembleDebug --no-daemon; then
+              echo "BUILD_SUCCEEDED=1"
+              break
+            fi
+          done
+
+          APK_FILE=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          echo "APK_PATH=$WORK_DIR/$APK_FILE" >> $GITHUB_ENV
       - uses: actions/upload-artifact@v4
         with:
           name: meem-apk
