@@ -1,80 +1,69 @@
+
 name: Build Meem APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [ "main", "master" ]
+    branches: ["main", "master"]
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v5
+
+      - uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
-          java-version: '21'
-      - run: unzip -o "منصة-ميم---meem.zip" -d meem_src
-      - run: |
-          python3 - <<'EOF'
-          import os, re, glob
+          distribution: temurin
+          java-version: "21"
 
-          candidates = glob.glob("meem_src/**/build.gradle.kts", recursive=True) + glob.glob("meem_src/**/build.gradle", recursive=True)
-          if not candidates:
-              raise SystemExit("No build.gradle found")
-          proj_dir = os.path.dirname(candidates[0])
-          print("PROJECT_DIR:", proj_dir)
+      - name: Extract Meem project
+        run: |
+          unzip -o "منصة-ميم---meem.zip" -d meem_src
 
-          toml_path = os.path.join(proj_dir, "gradle", "libs.versions.toml")
-          kver = "2.4.21"
-          if os.path.exists(toml_path):
-              with open(toml_path, "r", encoding="utf-8") as f:
-                  txt = f.read()
-              m = re.search(r'(?m)^kotlin\s*=\s*"([^"]+)"', txt)
-              if m:
-                  kver = m.group(1)
-              txt = re.sub(r'(?m)^googleDevtoolsKsp\s*=\s*"[^"]+"', f'googleDevtoolsKsp = "{kver}-2.0.21"', txt)
-              with open(toml_path, "w", encoding="utf-8") as f:
-                  f.write(txt)
+      - name: Find Android project
+        run: |
+          echo "Searching for Android project..."
+          find meem_src -name "settings.gradle" -o -name "settings.gradle.kts"
+          find meem_src -name "gradlew"
 
-          root_gradle = os.path.join(proj_dir, "build.gradle.kts")
-          if os.path.exists(root_gradle):
-              with open(root_gradle, "r", encoding="utf-8") as f:
-                  rtxt = f.read()
-              if 'org.jetbrains.kotlin.android' not in rtxt and 'plugins {' in rtxt:
-                  rtxt = rtxt.replace('plugins {', f'plugins {{\n  id("org.jetbrains.kotlin.android") version "{kver}" apply false', 1)
-              with open(root_gradle, "w", encoding="utf-8") as f:
-                  f.write(rtxt)
+      - name: Build APK
+        shell: bash
+        run: |
+          set -e
 
-          app_gradle = os.path.join(proj_dir, "app", "build.gradle.kts")
-          if os.path.exists(app_gradle):
-              with open(app_gradle, "r", encoding="utf-8") as f:
-                  atxt = f.read()
-              if 'org.jetbrains.kotlin.android' not in atxt and 'plugins {' in atxt:
-                  atxt = atxt.replace('plugins {', 'plugins {\n  id("org.jetbrains.kotlin.android")', 1)
-              with open(app_gradle, "w", encoding="utf-8") as f:
-                  f.write(atxt)
-          EOF
-      - run: |
-          GRADLEW_PATH=$(find meem_src -name "gradlew" | head -n 1)
+          GRADLEW_PATH=$(find meem_src -type f -name "gradlew" | head -n 1)
+
+          if [ -z "$GRADLEW_PATH" ]; then
+            echo "ERROR: gradlew not found in ZIP"
+            echo "The Android Gradle wrapper is missing."
+            exit 1
+          fi
+
           WORK_DIR=$(dirname "$GRADLEW_PATH")
           cd "$WORK_DIR"
+
           chmod +x gradlew
 
-          TOML="gradle/libs.versions.toml"
-          KVER=$(grep -E '^kotlin\s*=' "$TOML" | head -n 1 | sed -E 's/.*=\s*"([^"]+)".*/\1/')
-          for SUF in "2.0.21" "2.0.20" "2.0.10" "2.0.0" "1.0.29" "1.0.28" "1.0.27" "1.0.26" "1.0.25"; do
-            sed -i -E "s/googleDevtoolsKsp\s*=\s*\"[^\"]+\"/googleDevtoolsKsp = \"${KVER}-${SUF}\"/" "$TOML"
-            echo "Trying KSP version: ${KVER}-${SUF}"
-            if ./gradlew assembleDebug --no-daemon; then
-              echo "BUILD_SUCCEEDED=1"
-              break
-            fi
-          done
+          echo "Project directory: $(pwd)"
+
+          ./gradlew assembleDebug --no-daemon
 
           APK_FILE=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
-          echo "APK_PATH=$WORK_DIR/$APK_FILE" >> $GITHUB_ENV
-      - uses: actions/upload-artifact@v4
+
+          if [ -z "$APK_FILE" ]; then
+            echo "ERROR: APK was not generated"
+            exit 1
+          fi
+
+          echo "APK found: $APK_FILE"
+
+          echo "APK_PATH=$WORK_DIR/$APK_FILE" >> "$GITHUB_ENV"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
           name: meem-apk
           path: ${{ env.APK_PATH }}
+          if-no-files-found: error
