@@ -16,12 +16,12 @@ jobs:
           java-version: '21'
       - run: unzip -o "منصة-ميم---meem.zip" -d meem_src
       - run: |
-          DIR=$(find meem_src -name "gradlew" -o -name "build.gradle.kts" | head -n 1 | xargs dirname)
-          cd "$DIR"
-          chmod +x gradlew || true
-          ./gradlew assembleDebug --no-daemon --stacktrace || gradle assembleDebug --no-daemon --stacktrace
-          echo "APK_PATH=$DIR/app/build/outputs/apk/debug/app-debug.apk" >> $GITHUB_ENV
-      - uses: actions/upload-artifact@v4
-        with:
-          name: meem-apk
-          path: ${{ env.APK_PATH }}
+          DIR=$(find meem_src -name "build.gradle.kts" -o -name "build.gradle" | head -n 1 | xargs dirname)
+          echo "=== PROJECT DIR: $DIR ==="
+          ls -la "$DIR"
+          echo "=== libs.versions.toml ==="
+          cat "$DIR/gradle/libs.versions.toml" 2>/dev/null || true
+          echo "=== root build.gradle ==="
+          cat "$DIR/build.gradle.kts" 2>/dev/null || cat "$DIR/build.gradle" 2>/dev/null || true
+          echo "=== app build.gradle ==="
+          cat "$DIR/app/build.gradle.kts" 2>/dev/null || cat "$DIR/app/build.gradle" 2>/dev/null || true
